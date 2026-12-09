@@ -54,6 +54,8 @@ contract ButteredBread is IButteredBread, ERC20VotesUpgradeable, Ownable2StepUpg
         __Ownable_init(msg.sender);
 
         for (uint256 i; i < _initData.liquidityPools.length; ++i) {
+            /// @dev same lower bound as `_modifyScalingFactor`, so a factor below 1X can't be set at deployment either
+            if (_initData.scalingFactors[i] < FIXED_POINT_PERCENT) revert InvalidValue();
             scalingFactors[_initData.liquidityPools[i]] = _initData.scalingFactors[i];
             allowlistedLPs[_initData.liquidityPools[i]] = true;
         }
@@ -110,8 +112,12 @@ contract ButteredBread is IButteredBread, ERC20VotesUpgradeable, Ownable2StepUpg
 
     /**
      * @notice Set LP token scaling factor
+     * @dev The factor is applied per LP token, not per dollar deposited. One LP token of a Curve stable pool is worth
+     *  its virtual price (about 1.89 for BREAD/WXDAI in late 2026), so counting both pooled assets at $1 each takes a
+     *  factor of about 100 * virtual price, and anything above that is a bonus for providing liquidity.
+     * @dev Holders left out of `_holders` keep their old weight until their next deposit or withdrawal.
      * @param _lp Liquidity Pool token
-     * @param _factor Scaling percentage incentive of LP token (e.g. 100 = 1X, 150 = 1.5X, 1000 = 10X)
+     * @param _factor ButteredBread minted per LP token, in percent (e.g. 100 = 1 per LP token, 400 = 4 per LP token)
      * @param _holders List of accounts to update with new scaling factor
      */
     function modifyScalingFactor(address _lp, uint256 _factor, address[] calldata _holders) external onlyOwner {
