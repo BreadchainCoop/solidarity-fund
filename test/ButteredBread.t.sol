@@ -5,6 +5,7 @@ import "script/Constants.s.sol";
 import "forge-std/StdJson.sol";
 import "forge-std/StdUtils.sol";
 import {Test} from "forge-std/Test.sol";
+import {forkGnosis} from "test/utils/GnosisFork.sol";
 import {TransparentUpgradeableProxy} from "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
@@ -46,7 +47,7 @@ contract ButteredBreadTest is Test {
     uint256 _yieldFixedSplitDivisor = stdJson.readUint(config_data, "._yieldFixedSplitDivisor");
 
     function setUp() public virtual {
-        vm.createSelectFork(vm.rpcUrl("gnosis"));
+        forkGnosis(vm);
         curvePoolXdai = ICurveStableSwap(GNOSIS_CURVE_POOL_XDAI_BREAD);
 
         address[] memory _liquidityPools = new address[](1);
