@@ -13,7 +13,7 @@ address constant GNOSIS_BUTTERED_BREAD = 0x680B581605DC0A6902735a80dE35Cb0Ef6E90
 address constant GNOSIS_BUTTERED_BREAD_PROXY_ADMIN = 0x671180547cD5AAaedEf2B087d3d7Ed9166AfceB6;
 
 /// @dev Implementation the proxy ran when the accounts below were found unable to withdraw their full LP balance
-address constant GNOSIS_BUTTERED_BREAD_STUCK_IMPLEMENTATION = 0xE4B01Fc056bbcAaA9d4890fB8D27668c106235b5;
+address constant GNOSIS_BUTTERED_BREAD_STUCK_IMPLEMENTATION = 0xe4B01fc056bBcAAA9D4890fB8d27668c106235b5;
 /// @dev ERC-1967 implementation slot
 bytes32 constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
 
