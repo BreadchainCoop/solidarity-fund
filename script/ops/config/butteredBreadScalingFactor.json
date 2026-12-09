@@ -1,8 +1,10 @@
 {
     "_butteredBread": "0x680B581605DC0A6902735a80dE35Cb0Ef6E90865",
+    "_proxyAdmin": "0x671180547cD5AAaedEf2B087d3d7Ed9166AfceB6",
+    "_implementation": "0x0000000000000000000000000000000000000000",
     "_lp": "0xf3D8F3dE71657D342db60dd714c8a2aE37Eac6B4",
     "_factor": 400,
-    "_snapshotBlock": 49699237,
+    "_holdersListedAtBlock": 49701240,
     "_holders": [
         "0xA6F4D9f44Dd980b7168D829d5f74c2b00a46b2c9",
         "0x3C41f941098681bfDb14ed423709CC7C29c1e5e6",
