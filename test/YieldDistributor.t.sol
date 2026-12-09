@@ -2,7 +2,6 @@
 pragma solidity ^0.8.13;
 
 import {Test, console2} from "forge-std/Test.sol";
-import {forkGnosis} from "test/utils/GnosisFork.sol";
 import "forge-std/StdJson.sol";
 
 import {
@@ -51,7 +50,7 @@ contract YieldDistributorTest is Test {
     uint256 minHoldingDurationInBlocks = _minHoldingDuration / _blocktime;
 
     function setUp() public virtual {
-        forkGnosis(vm);
+        vm.createSelectFork(vm.rpcUrl("gnosis"));
 
         YieldDistributorTestWrapper yieldDistributorImplementation = new YieldDistributorTestWrapper();
         address[] memory projects1 = new address[](1);
