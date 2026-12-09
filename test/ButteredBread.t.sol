@@ -5,6 +5,7 @@ import "script/Constants.s.sol";
 import "forge-std/StdJson.sol";
 import "forge-std/StdUtils.sol";
 import {Test} from "forge-std/Test.sol";
+import {StdStorage, stdStorage} from "forge-std/StdStorage.sol";
 import {TransparentUpgradeableProxy} from "@openzeppelin/contracts/proxy/transparent/TransparentUpgradeableProxy.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
@@ -589,8 +590,12 @@ contract ButteredBreadTest_Integration is ButteredBreadTest {
  *  multiple of 100, where every division is exact and the shortfall cannot appear.
  */
 contract ButteredBreadTest_WithdrawRounding is ButteredBreadTest {
+    using stdStorage for StdStorage;
+
     /// @dev Scaling factor of the live BREAD/WXDAI deployment, which is not a multiple of `FIXED_POINT_PERCENT`
     uint256 public constant LIVE_FACTOR = 32;
+    /// @dev Factor agreed in #217: about 2.1X the dollar value of an LP token at a virtual price of ~1.89
+    uint256 public constant TARGET_FACTOR = 400;
     /// @dev Factor satisfying the documented `>= FIXED_POINT_PERCENT` invariant that still truncates
     uint256 public constant FRACTIONAL_FACTOR = 132;
 
@@ -603,13 +608,17 @@ contract ButteredBreadTest_WithdrawRounding is ButteredBreadTest {
         _helperAddLiquidity(ALICE, 2500 ether, 2500 ether);
     }
 
-    /// @dev Deploy a separate proxy so a scaling factor below `FIXED_POINT_PERCENT` can be set through `initialize`
+    /**
+     * @dev Deploy a separate proxy with an arbitrary scaling factor. `initialize` now rejects factors below
+     *  `FIXED_POINT_PERCENT`, so the proxy is initialized at 1X and the requested factor is written straight into
+     *  storage. That reproduces the live proxy, whose factor of 32 was set before the bound existed.
+     */
     function _deployWithFactor(uint256 _factor) internal returns (ButteredBread _bb) {
         address[] memory _liquidityPools = new address[](1);
         _liquidityPools[0] = GNOSIS_CURVE_POOL_XDAI_BREAD;
 
         uint256[] memory _scalingFactors = new uint256[](1);
-        _scalingFactors[0] = _factor;
+        _scalingFactors[0] = fixedPointPercent;
 
         IButteredBread.InitData memory initData = IButteredBread.InitData({
             breadToken: GNOSIS_BREAD,
@@ -629,8 +638,105 @@ contract ButteredBreadTest_WithdrawRounding is ButteredBreadTest {
             )
         );
 
+        stdstore.target(address(_bb)).sig("scalingFactors(address)").with_key(GNOSIS_CURVE_POOL_XDAI_BREAD)
+            .checked_write(_factor);
+        assertEq(_bb.scalingFactors(GNOSIS_CURVE_POOL_XDAI_BREAD), _factor);
+
         vm.prank(ALICE);
         curvePoolXdai.approve(address(_bb), type(uint256).max);
+    }
+
+    /// @dev Build init data for a single LP with the given factor
+    function _initDataWithFactor(uint256 _factor) internal pure returns (IButteredBread.InitData memory) {
+        address[] memory _liquidityPools = new address[](1);
+        _liquidityPools[0] = GNOSIS_CURVE_POOL_XDAI_BREAD;
+
+        uint256[] memory _scalingFactors = new uint256[](1);
+        _scalingFactors[0] = _factor;
+
+        return IButteredBread.InitData({
+            breadToken: GNOSIS_BREAD,
+            liquidityPools: _liquidityPools,
+            scalingFactors: _scalingFactors,
+            name: "ButteredBread",
+            symbol: "BB"
+        });
+    }
+
+    /// @dev `initialize` must enforce the same lower bound as `modifyScalingFactor` (#217)
+    function testInitializeRevertsBelowBaseFactor(uint256 _factor) public {
+        uint256 factor = bound(_factor, 0, fixedPointPercent - 1);
+        address implementation = address(new ButteredBread());
+
+        vm.expectRevert(IButteredBread.InvalidValue.selector);
+        new TransparentUpgradeableProxy(
+            implementation,
+            address(this),
+            abi.encodeWithSelector(ButteredBread.initialize.selector, _initDataWithFactor(factor))
+        );
+    }
+
+    /// @dev Factors of 1X and above are still accepted at deployment
+    function testInitializeAcceptsBaseFactorAndAbove(uint256 _factor) public {
+        uint256 factor = bound(_factor, fixedPointPercent, 10_000);
+
+        ButteredBread _bb = ButteredBread(
+            address(
+                new TransparentUpgradeableProxy(
+                    address(new ButteredBread()),
+                    address(this),
+                    abi.encodeWithSelector(ButteredBread.initialize.selector, _initDataWithFactor(factor))
+                )
+            )
+        );
+
+        assertEq(_bb.scalingFactors(GNOSIS_CURVE_POOL_XDAI_BREAD), factor);
+        assertTrue(_bb.allowlistedLPs(GNOSIS_CURVE_POOL_XDAI_BREAD));
+    }
+
+    /**
+     * @dev Raising the live factor from 32 to 400 (#217) must give every synced holder 4 ButteredBread per LP token,
+     *  and they must still be able to withdraw their whole position afterwards
+     */
+    function testRaiseLiveFactorToTargetThenFullWithdraw() public {
+        ButteredBread _bb = _deployWithFactor(LIVE_FACTOR);
+
+        vm.startPrank(ALICE);
+        _bb.deposit(GNOSIS_CURVE_POOL_XDAI_BREAD, LIVE_DEPOSIT_ONE);
+        _bb.deposit(GNOSIS_CURVE_POOL_XDAI_BREAD, LIVE_DEPOSIT_TWO);
+        vm.stopPrank();
+
+        uint256 stakedBalance = _bb.accountToLPBalance(ALICE, GNOSIS_CURVE_POOL_XDAI_BREAD);
+        assertEq(_bb.balanceOf(ALICE), stakedBalance * LIVE_FACTOR / fixedPointPercent);
+
+        address[] memory holders = new address[](1);
+        holders[0] = ALICE;
+        _bb.modifyScalingFactor(GNOSIS_CURVE_POOL_XDAI_BREAD, TARGET_FACTOR, holders);
+
+        assertEq(_bb.balanceOf(ALICE), stakedBalance * TARGET_FACTOR / fixedPointPercent);
+
+        vm.prank(ALICE);
+        _bb.withdraw(GNOSIS_CURVE_POOL_XDAI_BREAD, stakedBalance);
+
+        assertEq(_bb.accountToLPBalance(ALICE, GNOSIS_CURVE_POOL_XDAI_BREAD), 0);
+        assertEq(_bb.balanceOf(ALICE), 0);
+        assertEq(curvePoolXdai.balanceOf(address(_bb)), 0);
+    }
+
+    /// @dev A holder left out of the sync list keeps the old weight until they next deposit or withdraw
+    function testUnsyncedHolderCatchesUpOnNextDeposit() public {
+        ButteredBread _bb = _deployWithFactor(LIVE_FACTOR);
+
+        vm.prank(ALICE);
+        _bb.deposit(GNOSIS_CURVE_POOL_XDAI_BREAD, 100 ether);
+
+        _bb.modifyScalingFactor(GNOSIS_CURVE_POOL_XDAI_BREAD, TARGET_FACTOR, new address[](0));
+        assertEq(_bb.balanceOf(ALICE), 100 ether * LIVE_FACTOR / fixedPointPercent);
+
+        vm.prank(ALICE);
+        _bb.deposit(GNOSIS_CURVE_POOL_XDAI_BREAD, 1 ether);
+
+        assertEq(_bb.balanceOf(ALICE), 101 ether * TARGET_FACTOR / fixedPointPercent);
     }
 
     /// @dev Two deposits then a full withdrawal, replicating the exact amounts of the reported account
