@@ -21,6 +21,10 @@ uint256 constant XDAI_FACTOR = 700; // 700% scaling factor; 7X
 uint256 constant TOKEN_AMOUNT = 1000 ether;
 address constant TEST_ADDR = address(0x69);
 
+interface ICurveVirtualPrice {
+    function get_virtual_price() external view returns (uint256);
+}
+
 contract ButteredBreadTest is Test {
     ButteredBread public bb;
     ICurveStableSwap public curvePoolXdai;
@@ -130,8 +134,12 @@ contract ButteredBreadTest_Unit is ButteredBreadTest {
         _helperAddLiquidity(ALICE, TOKEN_AMOUNT, TOKEN_AMOUNT);
     }
 
+    /// @dev Adding equal BREAD and WXDAI mints about `amount / virtual price` LP tokens. The virtual price grows with
+    ///  pool fees, so the expected amount is read from the pool instead of fixed
     function testGotButter() public view {
-        assertGt(curvePoolXdai.balanceOf(ALICE), TOKEN_AMOUNT * 3 / 2);
+        uint256 virtualPrice = ICurveVirtualPrice(GNOSIS_CURVE_POOL_XDAI_BREAD).get_virtual_price();
+        uint256 expected = 2 * TOKEN_AMOUNT * 1e18 / virtualPrice;
+        assertApproxEqRel(curvePoolXdai.balanceOf(ALICE), expected, 0.02e18);
     }
 
     function testAccessControlForLp() public {
